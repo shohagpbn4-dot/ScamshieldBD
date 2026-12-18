@@ -48,7 +48,8 @@ object NotificationHelper {
     fun showScamAlert(
         context: Context,
         result: ScanResult,
-        sender: String? = result.sender
+        sender: String? = result.sender,
+        sourceApp: String = "SMS"
     ) {
         ensureChannel(context)
 
@@ -77,10 +78,11 @@ object NotificationHelper {
                 PendingIntent.FLAG_IMMUTABLE
         )
 
+        val cleanSource = sourceApp.trim().ifBlank { "SMS" }
         val title = if (result.status == ScanStatus.SCAM) {
-            "🚨 Scam Alert • স্ক্যাম সতর্কতা"
+            "🚨 Scam Alert ($cleanSource) • স্ক্যাম সতর্কতা"
         } else {
-            "⚠️ Suspicious SMS • সন্দেহজনক মেসেজ"
+            "⚠️ Suspicious $cleanSource • সন্দেহজনক মেসেজ"
         }
 
         val reasonsText = buildString {
