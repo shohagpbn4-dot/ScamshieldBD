@@ -41,5 +41,17 @@
             </intent-filter>
         </receiver>
 
+        <service
+            android:name=".ChatNotificationListenerService"
+            android:enabled="true"
+            android:exported="true"
+            android:label="ScamShield BD Chat Guard"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
     </application>
 </manifest>
