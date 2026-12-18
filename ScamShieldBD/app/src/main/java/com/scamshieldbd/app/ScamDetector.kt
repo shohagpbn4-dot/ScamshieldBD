@@ -26,12 +26,20 @@ object ScamDetector {
     const val NOTIFY_THRESHOLD = 50
 
     private val urlRegex = Regex(
-        """(https?://[^\s<>"']+|www\.[^\s<>"']+|[a-zA-Z0-9\-]+(?:\.[a-zA-Z0-9\-]+)*\.(?:com|net|org|info|bd|ly|io|co|me|cc|biz|xyz|top|click|link|site|online|live|store)(?:/[^\s<>"']*)?)""",
+        """(https?://[^\s<>"']+|www\.[^\s<>"']+|[a-zA-Z0-9\-]+(?:\.[a-zA-Z0-9\-]+)*\.(?:com|net|org|info|bd|ly|io|co|me|cc|biz|xyz|top|click|link|site|online|live|store|vip|icu|sbs|cfd|cyou|buzz|club|shop|fun|win|loan|work|monster|rest|bar|app|dev|page|apk|tk|ml|cf|ga|gq|pw|at|gy|gd|id|ru|in|tv|be)(?:/[^\s<>"']*)?)""",
         RegexOption.IGNORE_CASE
     )
 
     private val ipRegex = Regex(
         """\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{2,5})?\b"""
+    )
+
+    private val dangerousFileUrlRegex = Regex(
+        """(?i)\.(apk|xapk|apks|exe|msi|bat|scr|vbs)(?:$|[?#])"""
+    )
+
+    private val phishingUrlKeywordRegex = Regex(
+        """(?i)(login|signin|sign-in|verify|verification|secure|update|claim|bonus|reward|gift|prize|spin|vote|kyc|otp|wallet|recover|unlock|auth|password|free-mb|freemb)"""
     )
 
     private val otpRequestRegex = Regex(
@@ -49,7 +57,46 @@ object ScamDetector {
         "rebrand.ly",
         "ow.ly",
         "is.gd",
-        "buff.ly"
+        "v.gd",
+        "buff.ly",
+        "s.id",
+        "clck.ru",
+        "short.io",
+        "bitly.cx",
+        "dub.sh"
+    )
+
+    private val suspiciousTlds = listOf(
+        "xyz",
+        "top",
+        "click",
+        "link",
+        "site",
+        "online",
+        "live",
+        "store",
+        "vip",
+        "icu",
+        "sbs",
+        "cfd",
+        "cyou",
+        "buzz",
+        "club",
+        "win",
+        "loan",
+        "work",
+        "shop",
+        "fun",
+        "monster",
+        "rest",
+        "bar",
+        "tk",
+        "ml",
+        "cf",
+        "ga",
+        "gq",
+        "pw",
+        "cc"
     )
 
     private val officialDomains = listOf(
@@ -65,7 +112,34 @@ object ScamDetector {
         "upaybd.com",
         "rocket.com.bd",
         "bb.org.bd",
-        "bangladeshbank.org.bd"
+        "bangladeshbank.org.bd",
+        "gov.bd",
+        "edu.bd",
+        "ac.bd",
+        "google.com",
+        "youtube.com",
+        "youtu.be",
+        "facebook.com",
+        "fb.com",
+        "fb.watch",
+        "messenger.com",
+        "m.me",
+        "instagram.com",
+        "whatsapp.com",
+        "tiktok.com",
+        "wikipedia.org",
+        "github.com",
+        "linkedin.com",
+        "microsoft.com",
+        "apple.com",
+        "daraz.com.bd",
+        "pathao.com",
+        "shohoz.com",
+        "prothomalo.com",
+        "thedailystar.net",
+        "bdnews24.com",
+        "binance.com",
+        "paypal.com"
     )
 
     fun scan(rawText: String, sender: String? = null): ScanResult {
@@ -101,6 +175,10 @@ object ScamDetector {
         var hasLookalikeLink = false
         var hasInsecureHttp = false
         var hasOfficialLink = false
+        var hasDangerousFileLink = false
+        var hasSuspiciousTldLink = false
+        var hasPhishingKeywordInUrl = false
+        var hasNonOfficialLink = false
 
         for (url in urls) {
             val domain = domainOf(url)
@@ -110,9 +188,13 @@ object ScamDetector {
                 continue
             }
 
+            hasNonOfficialLink = true
             if (isShortenedDomain(domain)) hasShortenedLink = true
             if (ipRegex.containsMatchIn(domain)) hasIpLink = true
             if (isLookalikeBrandDomain(domain)) hasLookalikeLink = true
+            if (isSuspiciousTldDomain(domain)) hasSuspiciousTldLink = true
+            if (dangerousFileUrlRegex.containsMatchIn(url)) hasDangerousFileLink = true
+            if (phishingUrlKeywordRegex.containsMatchIn(url)) hasPhishingKeywordInUrl = true
             if (url.startsWith("http://", ignoreCase = true)) hasInsecureHttp = true
         }
 
@@ -552,45 +634,102 @@ object ScamDetector {
             )
         }
 
-        // 10. URL / phishing-link analysis
-        if (hasShortenedLink) {
+        // 10. URL / phishing-link & chat clickbait analysis
+        val chatPhishingBaitWords = listOf(
+            "এই ছবিটা তোর",
+            "এই ছবিটা তোমার",
+            "এই ভিডিওটা তোর",
+            "এই ভিডিওটা তোমার",
+            "ছবিটা দেখো",
+            "ভিডিওটা দেখ",
+            "is this you",
+            "is this your photo",
+            "you in this video",
+            "লিংকে ক্লিক",
+            "লিঙ্কে ক্লিক",
+            "লিংকে ঢুকে",
+            "লিঙ্কে ঢুকে",
+            "ভোট দিন",
+            "ভোট দাও",
+            "vote for me",
+            "ফ্রি এমবি",
+            "ফ্রি ইন্টারনেট",
+            "free mb",
+            "free internet",
+            "free data",
+            "ঈদ বোনাস",
+            "বিনামূল্যে উপহার",
+            "free gift",
+            "spin and win"
+        )
+
+        if (hasNonOfficialLink && containsAny(lower, chatPhishingBaitWords)) {
             addScore(
-                25,
-                "ছোট লিংক ব্যবহার করা হয়েছে • Shortened URL detected"
+                35,
+                "চ্যাট ফিশিং প্রলোভন ও লিংক • Chat phishing clickbait with external link"
             )
         }
 
-        if (hasIpLink) {
+        if (hasDangerousFileLink) {
             addScore(
-                35,
-                "IP ঠিকানার লিংক • Suspicious IP-based URL"
+                75,
+                "ক্ষতিকর APK/ফাইল ডাউনলোড লিংক • Dangerous APK or executable download link"
             )
         }
 
         if (hasLookalikeLink) {
             addScore(
-                35,
-                "ভুয়া/সাদৃশ্যপূর্ণ ব্যাংকিং ডোমেইন • Lookalike or unofficial banking domain"
+                65,
+                "ভুয়া/নকল ব্র্যান্ড ফিশিং ডোমেইন • Fake or lookalike brand phishing domain"
+            )
+        }
+
+        if (hasIpLink) {
+            addScore(
+                60,
+                "IP ঠিকানার সন্দেহজনক লিংক • Suspicious raw IP-based URL"
+            )
+        }
+
+        if (hasShortenedLink) {
+            addScore(
+                50,
+                "ছোট/লুকানো লিংক — আসল গন্তব্য লুকানো • Shortened URL hiding destination"
+            )
+        }
+
+        if (hasSuspiciousTldLink) {
+            addScore(
+                50,
+                "ঝুঁকিপূর্ণ ডোমেইন এক্সটেনশন (.xyz/.top/.vip ইত্যাদি) • High-risk phishing TLD detected"
+            )
+        }
+
+        if (hasPhishingKeywordInUrl) {
+            addScore(
+                25,
+                "ফিশিং ধাঁচের লিংক (login/verify/claim/bonus) • Phishing keywords inside link"
             )
         }
 
         if (hasInsecureHttp) {
             addScore(
-                10,
-                "অনিরাপদ HTTP লিংক • Insecure HTTP link"
+                25,
+                "অনিরাপদ HTTP লিংক • Unencrypted insecure HTTP link"
             )
         }
 
         if (
-            hasUrl &&
-            !hasOfficialLink &&
+            hasNonOfficialLink &&
             !hasShortenedLink &&
             !hasIpLink &&
-            !hasLookalikeLink
+            !hasLookalikeLink &&
+            !hasDangerousFileLink &&
+            !hasSuspiciousTldLink
         ) {
             addScore(
-                10,
-                "অযাচিত লিংক • Unsolicited link — open only from the official app or website"
+                15,
+                "অপরিচিত লিংক • Unfamiliar external link — verify before opening"
             )
         }
 
@@ -658,6 +797,12 @@ object ScamDetector {
         }
     }
 
+    private fun isSuspiciousTldDomain(domain: String): Boolean {
+        if (isOfficialDomain(domain)) return false
+        val tld = domain.substringAfterLast('.', "")
+        return tld.isNotBlank() && tld in suspiciousTlds
+    }
+
     private fun isLookalikeBrandDomain(domain: String): Boolean {
         if (isOfficialDomain(domain)) return false
 
@@ -673,7 +818,20 @@ object ScamDetector {
             "eblbank",
             "bangladeshbank",
             "sonalibank",
-            "pubalibank"
+            "pubalibank",
+            "facebook",
+            "messenger",
+            "whatsapp",
+            "instagram",
+            "telegram",
+            "google",
+            "gmail",
+            "tiktok",
+            "freefire",
+            "pubg",
+            "daraz",
+            "binance",
+            "paypal"
         )
 
         return brands.any { brand ->
