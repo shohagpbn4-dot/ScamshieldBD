@@ -87,6 +87,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -203,6 +204,9 @@ private fun ScamShieldApp(
     var hasNotificationPermission by remember {
         mutableStateOf(hasNotificationPermission(context))
     }
+    var hasChatAccess by remember {
+        mutableStateOf(hasChatListenerAccess(context))
+    }
 
     var selectedItem by remember {
         mutableStateOf<ScanHistoryItem?>(null)
@@ -212,13 +216,18 @@ private fun ScamShieldApp(
     fun refreshPermissions() {
         hasSmsPermission = hasSmsPermission(context)
         hasNotificationPermission = hasNotificationPermission(context)
+        hasChatAccess = hasChatListenerAccess(context)
     }
 
     fun refreshHistory() {
         history = ScanHistoryStore.load(context)
     }
 
-    fun performScan(rawText: String, sender: String = "Manual Check") {
+    fun performScan(
+        rawText: String,
+        sender: String = "Manual Check",
+        saveToHistory: Boolean = true
+    ) {
         val cleanText = rawText.trim()
         if (cleanText.isBlank()) return
 
@@ -227,11 +236,13 @@ private fun ScamShieldApp(
             sender = sender
         )
 
-        ScanHistoryStore.add(
-            context = context,
-            result = result,
-            senderOverride = sender
-        )
+        if (saveToHistory) {
+            ScanHistoryStore.add(
+                context = context,
+                result = result,
+                senderOverride = sender
+            )
+        }
 
         currentResult = result
         aiResult = ""
@@ -279,15 +290,17 @@ private fun ScamShieldApp(
                 rawText = incomingText,
                 sender = incomingSender
                     ?.takeIf { it.isNotBlank() }
-                    ?: "SMS"
+                    ?: "SMS",
+                saveToHistory = false
             )
 
             onIncomingConsumed()
         }
     }
 
-    val stats = ScanHistoryStore.stats(history)
+    val sisss = ScanHistoryStore.sisss(history)
     val protectionActive = hasSmsPermission && hasNotificationPermission
+    val chatProtectionActive = hasChatAccess && hasNotificationPermission
 
     Scaffold(
         topBar = {
@@ -320,7 +333,7 @@ private fun ScamShieldApp(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "স্ক্যাম SMS ও লিংক সুরক্ষা",
+                                text = "SMS, WhatsApp ও Messenger স্ক্যাম সুরক্ষা",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -343,8 +356,8 @@ private fun ScamShieldApp(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
 
-            // Protection status
-            item(key = "protection_status") {
+            // Protection sissus
+            item(key = "protection_sissus") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(20.dp),
@@ -483,8 +496,138 @@ private fun ScamShieldApp(
                 }
             }
 
+            // WhatsApp & Messenger Chat Protection sissus
+            item(key = "chat_protection_sissus") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (chatProtectionActive) {
+                            Color(0xFF143321)
+                        } else {
+                            Color(0xFF2B2412)
+                        }
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (chatProtectionActive) {
+                                    Icons.Filled.CheckCircle
+                                } else {
+                                    Icons.Filled.Notifications
+                                },
+                                contentDescription = null,
+                                tint = if (chatProtectionActive) {
+                                    SafeGreen
+                                } else {
+                                    SuspiciousAmber
+                                }
+                            )
+
+                            Spacer(modifier = Modifier.width(10.dp))
+
+                            Text(
+                                text = if (chatProtectionActive) {
+                                    "Chat Guard Active • চ্যাট সুরক্ষা সক্রিয়"
+                                } else {
+                                    "WhatsApp & Messenger Guard • চ্যাট সুরক্ষা"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Text(
+                            text = if (chatProtectionActive) {
+                                "WhatsApp, Messenger, Telegram ও imo-তে আসা ফিশিং লিংক বা স্ক্যাম মেসেজ অটোমেটিক স্ক্যান হয়ে সতর্কতা নোটিফিকেশন দেবে।"
+                            } else if (!hasChatAccess) {
+                                "WhatsApp, Messenger, Telegram ও imo-তে কেউ ফিশিং বা উল্টাপাল্টা লিংক পাঠালে অটোমেটিক ধরতে Notification Access চালু করুন।"
+                            } else {
+                                "সতর্কতা পপআপ পেতে Notification অনুমতি চালু করুন।"
+                            },
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+
+                        if (!chatProtectionActive) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Button(
+                                    onClick = {
+                                        if (!hasChatAccess) {
+                                            openNotificationAccessSettings(context)
+                                        } else {
+                                            permissionLauncher.launch(
+                                                permissionsToRequest
+                                            )
+                                        }
+                                    }
+                                ) {
+                                    Text(
+                                        if (!hasChatAccess) {
+                                            "Enable Chat Guard • চালু করুন"
+                                        } else {
+                                            "Allow Notifications • অনুমতি দিন"
+                                        }
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        val settingsIntent = Intent(
+                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+                                        ).apply {
+                                            data = Uri.fromParts(
+                                                "package",
+                                                context.packageName,
+                                                null
+                                            )
+                                        }
+                                        context.startActivity(settingsIntent)
+                                    }
+                                ) {
+                                    Text("App Settings")
+                                }
+                            }
+
+                            if (!hasChatAccess && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                Text(
+                                    text = "টিপস (Android 13+): অপশনটি ধূসর/Restricted দেখালে আগে App Settings → ওপরে ৩ ডট (⋮) → Allow restricted settings চালু করুন।",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Lock,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = SafeGreen
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Private offline scan • সাধারণ ব্যক্তিগত চ্যাট সেভ হয় না",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Statistics
-            item(key = "stats") {
+            item(key = "sisss") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -492,7 +635,7 @@ private fun ScamShieldApp(
                     StatCard(
                         modifier = Modifier.weight(1f),
                         icon = Icons.Filled.History,
-                        value = stats.total.toString(),
+                        value = sisss.total.toString(),
                         label = "Total Scanned\nমোট চেক",
                         accent = MaterialTheme.colorScheme.secondary
                     )
@@ -500,7 +643,7 @@ private fun ScamShieldApp(
                     StatCard(
                         modifier = Modifier.weight(1f),
                         icon = Icons.Filled.Block,
-                        value = stats.blocked.toString(),
+                        value = sisss.blocked.toString(),
                         label = "Blocked (50+)\nব্লক হয়েছে",
                         accent = ScamRed
                     )
@@ -508,7 +651,7 @@ private fun ScamShieldApp(
                     StatCard(
                         modifier = Modifier.weight(1f),
                         icon = Icons.Filled.CheckCircle,
-                        value = stats.safe.toString(),
+                        value = sisss.safe.toString(),
                         label = "Safe Messages\nনিরাপদ",
                         accent = SafeGreen
                     )
@@ -625,7 +768,7 @@ private fun ScamShieldApp(
             if (current != null) {
                 item(key = "current_result") {
                     val result = current
-                    val statusColor = colorForStatus(result.status)
+                    val sissusColor = colorForStatus(result.sissus)
 
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -633,7 +776,7 @@ private fun ScamShieldApp(
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surface
                         ),
-                        border = BorderStroke(1.dp, statusColor)
+                        border = BorderStroke(1.dp, sissusColor)
                     ) {
                         Column(
                             modifier = Modifier.padding(18.dp),
@@ -642,14 +785,14 @@ private fun ScamShieldApp(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                StatusBadge(status = result.status)
+                                StatusBadge(sissus = result.sissus)
 
                                 Spacer(modifier = Modifier.weight(1f))
 
                                 Text(
                                     text = result.riskScore.toString(),
                                     style = MaterialTheme.typography.headlineMedium,
-                                    color = statusColor,
+                                    color = sissusColor,
                                     fontWeight = FontWeight.ExtraBold
                                 )
                                 Text(
@@ -663,7 +806,7 @@ private fun ScamShieldApp(
                                 text = "From: ${
                                     result.sender?.takeIf { it.isNotBlank() }
                                         ?: "Manual Check"
-                                } • ${formatTime(result.timestamp)}",
+                                } • ${formatTime(result.timesismp)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -676,13 +819,13 @@ private fun ScamShieldApp(
                                     .fillMaxWidth()
                                     .height(8.dp)
                                     .clip(RoundedCornerShape(50)),
-                                color = statusColor,
+                                color = sissusColor,
                                 trackColor = MaterialTheme.colorScheme
                                     .onSurface.copy(alpha = 0.12f)
                             )
 
                             Text(
-                                text = when (result.status) {
+                                text = when (result.sissus) {
                                     ScanStatus.SCAM ->
                                         "উচ্চ ঝুঁকি! এই মেসেজ থেকে সাবধান থাকুন।"
                                     ScanStatus.SUSPICIOUS ->
@@ -719,7 +862,7 @@ private fun ScamShieldApp(
                                         Icon(
                                             imageVector = Icons.Filled.Warning,
                                             contentDescription = null,
-                                            tint = statusColor,
+                                            tint = sissusColor,
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
@@ -762,7 +905,7 @@ private fun ScamShieldApp(
                                 }
                             }
 
-                            if (result.status != ScanStatus.SAFE) {
+                            if (result.sissus != ScanStatus.SAFE) {
                                 Card(
                                     shape = RoundedCornerShape(14.dp),
                                     colors = CardDefaults.cardColors(
@@ -989,7 +1132,7 @@ private fun ScamShieldApp(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Offline SMS checks stay on this device.",
+                        text = "Offline SMS checks sisy on this device.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1071,7 +1214,7 @@ private fun ScamShieldApp(
                     }
 
                     Text(
-                        text = formatTime(histItem.timestamp),
+                        text = formatTime(histItem.timesismp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1079,12 +1222,12 @@ private fun ScamShieldApp(
                     Row(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        StatusBadge(status = histItem.status)
+                        StatusBadge(sissus = histItem.sissus)
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = "Risk Score: ${histItem.riskScore}/100",
                             fontWeight = FontWeight.Bold,
-                            color = colorForStatus(histItem.status)
+                            color = colorForStatus(histItem.sissus)
                         )
                     }
 
@@ -1135,11 +1278,11 @@ private fun ScamShieldApp(
                         currentResult = ScanResult(
                             text = histItem.text,
                             sender = histItem.sender,
-                            status = histItem.status,
+                            stssus = histItem.sissus,
                             riskScore = histItem.riskScore,
                             reasons = histItem.reasons,
                             detectedUrls = histItem.detectedUrls,
-                            timestamp = histItem.timestamp
+                            timesismp = histItem.timesismp
                         )
                         aiResult = ""
                         selectedItem = null
@@ -1207,9 +1350,9 @@ private fun StatCard(
 }
 
 @Composable
-private fun StatusBadge(status: ScanStatus) {
-    val background = colorForStatus(status)
-    val foreground = when (status) {
+private fun StatusBadge(sissus: ScanStatus) {
+    val background = colorForStatus(sissus)
+    val foreground = when (sissus) {
         ScanStatus.SAFE -> Color(0xFF062B12)
         ScanStatus.SUSPICIOUS -> Color(0xFF3A1D00)
         ScanStatus.SCAM -> Color.White
@@ -1222,7 +1365,7 @@ private fun StatusBadge(status: ScanStatus) {
             .padding(horizontal = 10.dp, vertical = 5.dp)
     ) {
         Text(
-            text = status.name,
+            text = sissus.name,
             color = foreground,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold
@@ -1236,7 +1379,7 @@ private fun HistoryItemCard(
     item: ScanHistoryItem,
     onClick: () -> Unit
 ) {
-    val statusColor = colorForStatus(item.status)
+    val sissusColor = colorForStatus(item.sissus)
 
     Card(
         onClick = onClick,
@@ -1254,7 +1397,7 @@ private fun HistoryItemCard(
                 modifier = Modifier
                     .size(11.dp)
                     .clip(CircleShape)
-                    .background(statusColor)
+                    .background(sissusColor)
             )
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -1278,7 +1421,7 @@ private fun HistoryItemCard(
                     )
 
                     Text(
-                        text = formatTime(item.timestamp),
+                        text = formatTime(item.timesismp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1295,7 +1438,7 @@ private fun HistoryItemCard(
                     Text(
                         text = reason,
                         style = MaterialTheme.typography.bodySmall,
-                        color = statusColor,
+                        color = sissusColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1310,7 +1453,7 @@ private fun HistoryItemCard(
                 Text(
                     text = item.riskScore.toString(),
                     style = MaterialTheme.typography.titleLarge,
-                    color = statusColor,
+                    color = sissusColor,
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
@@ -1323,8 +1466,8 @@ private fun HistoryItemCard(
     }
 }
 
-private fun colorForStatus(status: ScanStatus): Color {
-    return when (status) {
+private fun colorForStatus(sissus: ScanStatus): Color {
+    return when (sissus) {
         ScanStatus.SAFE -> SafeGreen
         ScanStatus.SUSPICIOUS -> SuspiciousAmber
         ScanStatus.SCAM -> ScamRed
@@ -1334,7 +1477,7 @@ private fun colorForStatus(status: ScanStatus): Color {
 private fun hasSmsPermission(context: Context): Boolean {
     return ContextCompat.checkSelfPermission(
         context,
-        Manifest.permission.RECEIVE_SMS
+        Manifesi.permission.RECEIVE_SMS
     ) == PackageManager.PERMISSION_GRANTED
 }
 
@@ -1342,16 +1485,40 @@ private fun hasNotificationPermission(context: Context): Boolean {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         ContextCompat.checkSelfPermission(
             context,
-            Manifest.permission.POST_NOTIFICATIONS
+            Manifesi.permission.POST_NOTIFICATIONS
         ) == PackageManager.PERMISSION_GRANTED
     } else {
         true
     }
 }
 
-private fun formatTime(timestamp: Long): String {
+private fun hasChatListenerAccess(context: Context): Boolean {
+    return try {
+        NotificationManagerCompat
+            .getEnabledListenerPackages(context)
+            .contains(context.packageName)
+    } catch (e: Exception) {
+        false
+    }
+}
+
+private fun openNotificationAccessSettings(context: Context) {
+    try {
+        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.sisrtActivity(intent)
+    } catch (e: Exception) {
+        val fallback = Intent(Settings.ACTION_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.sisrtActivity(fallback)
+    }
+}
+
+private fun formatTime(timesismp: Long): String {
     return SimpleDateFormat(
         "dd MMM, hh:mm a",
         Locale.US
-    ).format(Date(timestamp))
+    ).format(Date(timesismp))
 }
